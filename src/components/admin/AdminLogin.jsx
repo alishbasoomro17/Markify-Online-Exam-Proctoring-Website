@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { FiMail, FiLock, FiLogIn, FiArrowRight, FiShield, FiActivity } from "react-icons/fi";
+import { authAPI } from "../../services/api";
+import { signInWithGoogle } from "../../firebase";
 
 // --- ADMIN SECURITY VISUALS (RIGHT SIDE) ---
 const AdminVisualVault = () => {
@@ -52,18 +54,57 @@ const AdminVisualVault = () => {
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const nav = useNavigate();
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    const db = JSON.parse(localStorage.getItem("users_db") || "[]");
-    const user = db.find(u => u.email === email && u.password === pass && u.role === "admin");
-
-    if (user) {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await authAPI.signin({ email, password: pass });
+      const { token, user } = res.data;
+      if (user.role !== "teacher") {
+        setError("This portal is for teachers only. Use the Student Portal.");
+        setLoading(false);
+        return;
+      }
+      localStorage.setItem("auth_token", token);
       localStorage.setItem("current_user", JSON.stringify(user));
       nav("/admin/dashboard");
-    } else {
-      alert("Invalid Admin Credentials");
+    } catch (err) {
+      setError(err.response?.data?.error || "Login failed. Check your credentials.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      const { idToken, name, email: gEmail, photoURL } = await signInWithGoogle();
+      const res = await authAPI.providerSignin({ idToken, name, email: gEmail, image_url: photoURL, role: "teacher" });
+      const { token, user } = res.data;
+      if (user.role !== "teacher") {
+        setError("This Google account is registered as a student. Use the Student Portal.");
+        return;
+      }
+      localStorage.setItem("auth_token", token);
+      localStorage.setItem("current_user", JSON.stringify(user));
+      nav("/admin/dashboard");
+    } catch (err) {
+      const code = err?.code || "";
+      // User dismissed or cancelled the popup — do nothing, no error shown
+      if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request" ||
+        code === "auth/popup-blocked"
+      ) return;
+      setError(err.response?.data?.error || err.message || "Google sign-in failed.");
+    } finally {
+      setLoading(false); // always runs, even after return in catch
     }
   };
 
@@ -109,32 +150,54 @@ export default function AdminLogin() {
             <form onSubmit={handleLogin} style={styles.formElement}>
               <div style={styles.inputGroup}>
                 <label style={styles.label}><FiMail /> Admin Email</label>
-                <input 
-                  type="email" 
-                  placeholder="admin@institution.edu" 
+                <input
+                  type="email"
+                  placeholder="admin@institution.edu"
                   style={styles.input}
                   onChange={e => setEmail(e.target.value)}
-                  required 
+                  required
                 />
               </div>
 
               <div style={styles.inputGroup}>
                 <label style={styles.label}><FiLock /> Password</label>
-                <input 
-                  type="password" 
-                  placeholder="••••••••" 
+                <input
+                  type="password"
+                  placeholder="••••••••"
                   style={styles.input}
                   onChange={e => setPass(e.target.value)}
-                  required 
+                  required
                 />
               </div>
 
-              <motion.button 
+              {error && <p style={styles.errorMsg}>{error}</p>}
+
+              <motion.button
                 whileHover={{ backgroundColor: '#1e293b' }}
                 whileTap={{ scale: 0.98 }}
-                style={styles.submitBtn}
+                style={{ ...styles.submitBtn, opacity: loading ? 0.7 : 1 }}
+                disabled={loading}
               >
-                Enter Dashboard <FiLogIn />
+                {loading ? "Signing in..." : <>Enter Dashboard <FiLogIn /></>}
+              </motion.button>
+
+              <div style={styles.divider}><span style={styles.dividerText}>or</span></div>
+
+              <motion.button
+                type="button"
+                whileHover={{ backgroundColor: '#f8fafc' }}
+                whileTap={{ scale: 0.98 }}
+                style={{ ...styles.googleBtn, opacity: loading ? 0.7 : 1 }}
+                onClick={handleGoogleSignIn}
+                disabled={loading}
+              >
+                <svg width="18" height="18" viewBox="0 0 18 18">
+                  <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/>
+                  <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.258c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/>
+                  <path fill="#FBBC05" d="M3.964 10.707A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.707V4.961H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.039l3.007-2.332z"/>
+                  <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.961L3.964 7.293C4.672 5.163 6.656 3.58 9 3.58z"/>
+                </svg>
+                Continue with Google
               </motion.button>
             </form>
 
@@ -181,6 +244,10 @@ const styles = {
   input: { padding: '12px 0', fontSize: '0.95rem', fontWeight: '600', color: '#0f172a', border: 'none', borderBottom: '2px solid #f1f5f9', outline: 'none' },
   submitBtn: { backgroundColor: '#0f172a', color: '#fff', padding: '16px', borderRadius: '12px', border: 'none', fontSize: '0.95rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' },
   
+  divider: { display: 'flex', alignItems: 'center', gap: '12px' },
+  dividerText: { fontSize: '0.75rem', color: '#cbd5e1', background: '#fff', padding: '0 8px', whiteSpace: 'nowrap' },
+  googleBtn: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '13px', borderRadius: '12px', border: '1.5px solid #e2e8f0', background: '#fff', fontSize: '0.9rem', fontWeight: '600', color: '#1e293b', cursor: 'pointer' },
+  errorMsg: { fontSize: '0.8rem', color: '#ef4444', background: '#fef2f2', padding: '10px 12px', borderRadius: '8px', margin: 0 },
   formFooter: { marginTop: '30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' },
   accentLink: { color: '#3b82f6', textDecoration: 'none', fontWeight: '800' },
   switchLink: { fontSize: '0.75rem', color: '#94a3b8', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px' },

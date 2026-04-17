@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { FiUser, FiMail, FiLock, FiArrowRight, FiCheckCircle } from "react-icons/fi";
+import { authAPI } from "../../services/api";
+import { useToast } from "../../context/ToastContext";
 
 // --- PROFESSIONAL SYMBOL SECTION (RIGHT SIDE) ---
 const SymbolVault = () => {
@@ -51,16 +53,24 @@ const SymbolVault = () => {
 
 export default function StudentSignup() {
   const [formData, setFormData] = useState({ name: "", email: "", password: "" });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const nav = useNavigate();
+  const { show: toast } = useToast();
 
-  const handleSignup = (e) => {
+  const handleSignup = async (e) => {
     e.preventDefault();
-    const db = JSON.parse(localStorage.getItem("users_db") || "[]");
-    if (db.find(u => u.email === formData.email)) return alert("Email exists!");
-    const newUser = { ...formData, id: Date.now(), role: "student" };
-    db.push(newUser);
-    localStorage.setItem("users_db", JSON.stringify(db));
-    nav("/student/login");
+    setError("");
+    setLoading(true);
+    try {
+      await authAPI.signup({ ...formData, role: "student" });
+      toast("Account created! You can now log in.", "success");
+      nav("/student/login");
+    } catch (err) {
+      setError(err.response?.data?.error || "Registration failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -136,12 +146,15 @@ export default function StudentSignup() {
                 />
               </div>
 
-              <motion.button 
+              {error && <p style={styles.errorMsg}>{error}</p>}
+
+              <motion.button
                 whileHover={{ backgroundColor: '#1e3a8a' }}
                 whileTap={{ scale: 0.98 }}
-                style={styles.submitBtn}
+                style={{ ...styles.submitBtn, opacity: loading ? 0.7 : 1 }}
+                disabled={loading}
               >
-                Create Account <FiCheckCircle />
+                {loading ? "Creating account..." : <>Create Account <FiCheckCircle /></>}
               </motion.button>
             </form>
 
@@ -190,6 +203,7 @@ const styles = {
   submitBtn: { backgroundColor: '#1e40af', color: '#fff', padding: '16px', borderRadius: '12px', border: 'none', fontSize: '0.95rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginTop: '10px' },
   
   formFooter: { marginTop: '30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' },
+  errorMsg: { fontSize: '0.8rem', color: '#ef4444', background: '#fef2f2', padding: '10px 12px', borderRadius: '8px', margin: 0 },
   accentLink: { color: '#1e40af', textDecoration: 'none', fontWeight: '800' },
   switchLink: { fontSize: '0.75rem', color: '#94a3b8', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px' },
 

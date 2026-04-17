@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useMemo } from "react";
 import NotStartedState from "../state/NotStartedState";
+import InProgressState from "../state/InProgressState";
 import StrictPolicy from "../strategy/StrictPolicy";
 
 const ExamContext = createContext();
@@ -27,7 +28,7 @@ export const ExamProvider = ({ children }) => {
   const api = useMemo(() => ({
     state,
     setState,
-    startExam: () => state.start({ setState }),
+    startExam: () => setState(new InProgressState()),
     submitExam: () => state.submit({ setState }),
     autoSubmit: triggerAutoSubmit,
     policy,

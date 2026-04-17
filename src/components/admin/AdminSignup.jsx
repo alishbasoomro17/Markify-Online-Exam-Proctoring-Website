@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { FiUser, FiMail, FiLock, FiArrowRight, FiShield } from "react-icons/fi";
+import { authAPI } from "../../services/api";
+import { useToast } from "../../context/ToastContext";
 
 // --- ADMIN SECURITY VISUALS (RIGHT SIDE) ---
 const AdminVisualVault = () => {
@@ -51,16 +53,24 @@ const AdminVisualVault = () => {
 
 export default function AdminSignup() {
   const [formData, setFormData] = useState({ name: "", email: "", password: "" });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const nav = useNavigate();
+  const { show: toast } = useToast();
 
-  const handleSignup = (e) => {
+  const handleSignup = async (e) => {
     e.preventDefault();
-    const db = JSON.parse(localStorage.getItem("users_db") || "[]");
-    if (db.find(u => u.email === formData.email)) return alert("Admin exists!");
-    const newUser = { ...formData, id: Date.now(), role: "admin" };
-    db.push(newUser);
-    localStorage.setItem("users_db", JSON.stringify(db));
-    nav("/admin/login");
+    setError("");
+    setLoading(true);
+    try {
+      await authAPI.signup({ ...formData, role: "teacher" });
+      toast("Registration successful! You can now log in.", "success");
+      nav("/admin/login");
+    } catch (err) {
+      setError(err.response?.data?.error || "Registration failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -105,43 +115,46 @@ export default function AdminSignup() {
             <form onSubmit={handleSignup} style={styles.formElement}>
               <div style={styles.inputGroup}>
                 <label style={styles.label}><FiUser /> Full Name / Title</label>
-                <input 
-                  type="text" 
-                  placeholder="Prof. Jordan Smith" 
+                <input
+                  type="text"
+                  placeholder="Prof. Jordan Smith"
                   style={styles.input}
                   onChange={e => setFormData({...formData, name: e.target.value})}
-                  required 
+                  required
                 />
               </div>
 
               <div style={styles.inputGroup}>
                 <label style={styles.label}><FiMail /> Official Email</label>
-                <input 
-                  type="email" 
-                  placeholder="admin@institution.edu" 
+                <input
+                  type="email"
+                  placeholder="admin@institution.edu"
                   style={styles.input}
                   onChange={e => setFormData({...formData, email: e.target.value})}
-                  required 
+                  required
                 />
               </div>
 
               <div style={styles.inputGroup}>
                 <label style={styles.label}><FiLock /> Secure Password</label>
-                <input 
-                  type="password" 
-                  placeholder="••••••••" 
+                <input
+                  type="password"
+                  placeholder="••••••••"
                   style={styles.input}
                   onChange={e => setFormData({...formData, password: e.target.value})}
-                  required 
+                  required
                 />
               </div>
 
-              <motion.button 
+              {error && <p style={styles.errorMsg}>{error}</p>}
+
+              <motion.button
                 whileHover={{ backgroundColor: '#1e293b' }}
                 whileTap={{ scale: 0.98 }}
-                style={styles.submitBtn}
+                style={{ ...styles.submitBtn, opacity: loading ? 0.7 : 1 }}
+                disabled={loading}
               >
-                Register Admin <FiArrowRight />
+                {loading ? "Registering..." : <>Register Admin <FiArrowRight /></>}
               </motion.button>
             </form>
 
@@ -189,6 +202,7 @@ const styles = {
   input: { padding: '10px 0', fontSize: '0.95rem', fontWeight: '600', color: '#0f172a', border: 'none', borderBottom: '2px solid #f1f5f9', outline: 'none' },
   submitBtn: { backgroundColor: '#0f172a', color: '#fff', padding: '16px', borderRadius: '12px', border: 'none', fontSize: '0.95rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginTop: '10px' },
   
+  errorMsg: { fontSize: '0.8rem', color: '#ef4444', background: '#fef2f2', padding: '10px 12px', borderRadius: '8px', margin: 0 },
   formFooter: { marginTop: '30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b' },
   accentLink: { color: '#3b82f6', textDecoration: 'none', fontWeight: '800' },
   switchLink: { fontSize: '0.75rem', color: '#94a3b8', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px' },

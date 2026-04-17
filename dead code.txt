@@ -1,0 +1,3 @@
+src/hooks/useProctoring.js + all 4 observer classes → never called
+backend/patterns/observer/ → never imported in any route
+AdminNotifyObserver (backend) + AdminObserver (frontend) → only console.log/error
