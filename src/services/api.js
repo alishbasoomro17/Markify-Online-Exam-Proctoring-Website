@@ -67,6 +67,7 @@ export const examsAPI = {
   update:     (id, data) => api.put(`/exams/${id}`, data),
   remove:     (id)       => api.delete(`/exams/${id}`),
   getResults: (id)       => api.get(`/exams/${id}/results`),
+  reportViolation: (examId, violationData) => api.post(`/exams/${examId}/violation`, violationData),
 
   // Student
   verify:       (exam_code, passcode) => api.post("/exams/verify", { exam_code, passcode }),

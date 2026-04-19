@@ -99,7 +99,8 @@ export default function ExamPage() {
   }, []); // run once on mount only — state.getName() is captured via closure, that's intentional
 
   // ── Security incident logger ──────────────────────────────────────────────
-  const logSecurityIncident = useCallback((type, details) => {
+  const logSecurityIncident = useCallback(async (type, details) => {
+    console.warn(`[SECURITY] 1 ${type} — ${details}`);
     violationsRef.current.push({ violationType: type, details });
 
     // Show warning toast in the UI
@@ -123,6 +124,21 @@ export default function ExamPage() {
       ...savedLogs,
     ]));
     window.dispatchEvent(new Event("storage"));
+console.warn(`[SECURITY] 2 ${type} — ${details}`);
+    // Real-time API call to send the violation
+    if (activeExam?.id) {
+      console.warn(`[SECURITY] Reporting violation to server: ${type} — ${details}`);
+        try {
+      await examsAPI.reportViolation(activeExam.id, {
+        violationType: type,
+        details,
+        timestamp: Date.now(),
+      });
+      console.log("Violation reported successfully");
+    } catch (err) {
+      console.error("Failed to send violation to server:", err);
+    }
+    }
   }, [currentUser, activeExam, executePolicy]);
 
   // ── Final submission ───────────────────────────────────────────────────────
@@ -149,7 +165,9 @@ export default function ExamPage() {
       }
       return { examQuestionId: q.id, answerText };
     });
-
+    console.log("activeExam",activeExam);
+    console.log("answersPayload",answersPayload);
+    console.log("violationsRef.current",violationsRef.current);
     try {
       const res = await submissionsAPI.submit({
         examId:         activeExam.id,
