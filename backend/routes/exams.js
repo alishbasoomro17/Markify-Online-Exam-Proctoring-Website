@@ -3,6 +3,8 @@ const { pool } = require("../db");
 const { authenticate, requireTeacher } = require("../middleware/auth");
 const { getRedis } = require("../redis");
 const ExamSessionContext = require("../patterns/state/contextv2");
+const Subject = require("../patterns/observer/Subject");
+const EmailObserver = require("../patterns/observer/EmailObserver");
 const router = express.Router();
 router.use(express.json());
 
@@ -315,6 +317,38 @@ router.post("/:id/attempt", authenticate, async (req, res) => {
       return res.status(409).json({ error: "already_submitted", message: err.message });
     }
     console.error("[ATTEMPT] Error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+const violationSubject = new Subject();
+violationSubject.subscribe(new EmailObserver());
+// POST /api/exams/:id/violation
+router.post("/:id/violation", authenticate, async (req, res) => {
+  console.log(`[VIOLATION] Received violation report for exam ${req.params.id} from student ${req.user.email}`);
+  const examId = req.params.id;
+  const { violationType, details,timestamp } = req.body;
+
+  try {
+    console.log("🚨 VIOLATION DETECTED");
+    console.log("Exam ID:", examId);
+    console.log("Student:", req.user.email);
+    console.log("Type:", violationType);
+    console.log("Details:", details);
+    console.log("Timestamp:", new Date(timestamp));
+await violationSubject.notify({
+      type: "VIOLATION",
+      payload: {
+        examId,
+        studentEmail: req.user.email,
+        violationType,
+        details,
+        timestamp,
+      },
+    });
+    console.log("✅ Violation notification sent to observers");
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[VIOLATION] Error:", err.message);
     res.status(500).json({ error: err.message });
   }
 });

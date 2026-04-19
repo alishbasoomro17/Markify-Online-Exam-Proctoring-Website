@@ -66,6 +66,17 @@ class InProgressState extends ExamSessionState {
         // Keep the submitted marker for 1 hour so duplicate submissions are blocked
         await redis.set(this.ctx.redisKey(), JSON.stringify(submittedData), "EX", 3600);
         this.ctx.transitionTo(new SubmittedState(this.ctx));
+
+//         if (reason === "violation") {
+//     await this.ctx.subject.notify({
+//       type: "AUTO_SUBMIT_VIOLATION",
+//       payload: {
+//         examId,
+//         studentEmail,
+//         teacherEmail: "TODO_FETCH_FROM_DB"
+//       }
+//     });
+//   }
         return { ok: true };
     }
 }

@@ -11,10 +11,10 @@ const FIREBASE_API_KEY = "AIzaSyC-oj7ETFpdmOYKhLfyOvWaxR3Ove_dd5k";
 router.post("/signup", async (req, res) => {
   const { name, email, password, image_url, role } = req.body;
   console.log(`[AUTH] POST /signup → email: ${email} | role: ${role}`);
-
+let userRecord = null;
   try {
     // Step 1: Create Firebase user via Admin SDK
-    const userRecord = await admin.auth().createUser({ email, password, displayName: name });
+    userRecord = await admin.auth().createUser({ email, password, displayName: name });
     console.log(`[AUTH] Firebase user created → uid: ${userRecord.uid}`);
 
     // Step 2: Sign in to get an idToken (needed to send verification email)
@@ -42,7 +42,12 @@ router.post("/signup", async (req, res) => {
     res.status(200).json({ message: "Registered successfully! Please check your email to verify your account before logging in." });
   } catch (err) {
     console.error(`[AUTH] Signup error →`, err.response?.data?.error?.message || err.message);
+    // if mysql error occure user could not created in mysql then revert from firebase as well 
 
+if (userRecord && userRecord.uid) {
+      console.log(`[AUTH] Reverting: Deleting Firebase user ${userRecord.uid} due to MySQL error.`);
+      await admin.auth().deleteUser(userRecord.uid);
+    }
     if (err.errorInfo?.code) {
       const msg = err.errorInfo.code === "auth/email-already-exists"
         ? "An account with this email already exists."
@@ -88,8 +93,10 @@ router.post("/signin", async (req, res) => {
     console.log(`[AUTH] Signin success → user: ${rows[0].id} | role: ${rows[0].role}`);
     res.json({ token: idToken, user: rows[0] });
   } catch (err) {
+    
     const fbError = err.response?.data?.error?.message;
     console.error(`[AUTH] Signin error →`, fbError || err.message);
+
     if (fbError === "CONFIGURATION_NOT_FOUND") {
       return res.status(400).json({
         error: "Email/Password sign-in is not enabled. Go to Firebase Console → Authentication → Sign-in method → Enable Email/Password."

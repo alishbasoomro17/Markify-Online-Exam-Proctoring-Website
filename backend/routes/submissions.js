@@ -16,12 +16,13 @@ router.use(express.json());
  *  4. Call ctx.submitExam() → transitions Redis key to "submitted".
  */
 router.post("/", authenticate, async (req, res) => {
+  console.log(`[SUBMIT] Attempting submission for student: ${req.user.email}`);
   const {
     examId, studentRoll, answers = [],
     violations = [], submissionType = "manual",
     timeTaken = 0,
   } = req.body;
-
+console.log("req body",req.body.violations);
   if (!examId) return res.status(400).json({ error: "examId is required" });
 
   try {

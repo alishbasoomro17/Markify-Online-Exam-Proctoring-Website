@@ -1,3 +1,5 @@
+const EmailObserver = require("../observer/EmailObserver");
+const Subject = require("../observer/Subject");
 const { IdleState, InProgressState, SubmittedState } = require("./statev2");
 
 /**
@@ -23,7 +25,15 @@ class ExamSessionContext {
     this.studentEmail = studentEmail;
     this.duration     = duration;
     this._state       = null; // resolved lazily via load()
+
+    this.subject = new Subject();
+
+    // Register observers (based on config later)
+    this.subject.subscribe(new EmailObserver());
+
   }
+
+  
 
   redisKey() {
     return `exam_session:${this.examId}:${this.studentEmail}`;
