@@ -1,4 +1,5 @@
 const express = require("express");
+const ipaddr = require("ipaddr.js");
 const { pool } = require("../db");
 const { authenticate, requireTeacher } = require("../middleware/auth");
 const { getRedis } = require("../redis");
@@ -7,6 +8,63 @@ const router = express.Router();
 router.use(express.json());
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// Returns all candidate client IPs from a request.
+// Checks X-Forwarded-For (cloud/proxy) and the direct socket address (on-prem).
+function extractClientIPs(req) {
+  const ips = new Set();
+  const normalize = (ip) => ip.replace(/^::ffff:/, "").trim();
+
+  const direct = req.socket?.remoteAddress;
+  if (direct) ips.add(normalize(direct));
+
+  const forwarded = req.headers["x-forwarded-for"];
+  if (forwarded) {
+    forwarded.split(",").forEach((ip) => { const n = normalize(ip); if (n) ips.add(n); });
+  }
+
+  return [...ips];
+}
+
+function ipToInt(ip) {
+  return ip.split(".").reduce((acc, o) => (acc * 256) + parseInt(o, 10), 0) >>> 0;
+}
+
+function isValidIPv4(ip) {
+  return typeof ip === "string" &&
+    /^(\d{1,3}\.){3}\d{1,3}$/.test(ip) &&
+    ip.split(".").every((o) => parseInt(o, 10) <= 255);
+}
+
+// Returns true if any client IP matches any entry in allowedEntries.
+// Each entry is either a CIDR string ("192.168.1.0/24") or a range object ({from, to}).
+function isIPAllowed(req, allowedEntries) {
+  const clientIPs = extractClientIPs(req);
+  for (const raw of clientIPs) {
+    for (const entry of allowedEntries) {
+      // Range object {from, to}
+      if (entry && typeof entry === "object" && entry.from && entry.to) {
+        try {
+          const c = ipToInt(raw);
+          if (c >= ipToInt(entry.from) && c <= ipToInt(entry.to)) return true;
+        } catch { /* skip */ }
+        continue;
+      }
+      // CIDR string
+      try {
+        const parsed = ipaddr.parse(raw);
+        const [rangeAddr, prefix] = ipaddr.parseCIDR(entry);
+        if (parsed.kind() === rangeAddr.kind() && parsed.match(rangeAddr, prefix)) return true;
+        // IPv4-mapped IPv6 (e.g. ::ffff:192.168.1.5) vs IPv4 CIDR
+        if (parsed.kind() === "ipv6" && rangeAddr.kind() === "ipv4") {
+          const v4 = parsed.toIPv4Address?.();
+          if (v4 && v4.match(rangeAddr, prefix)) return true;
+        }
+      } catch { /* invalid CIDR — skip */ }
+    }
+  }
+  return false;
+}
 
 function generateExamCode() {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -43,7 +101,7 @@ router.post("/", authenticate, requireTeacher, async (req, res) => {
   const {
     title, passcode, duration, pass_mark, proctoring_policy,
     allow_copy_paste, randomize_questions, questions,
-    show_result_to_student, show_correct_answers, allowed_emails,
+    show_result_to_student, show_correct_answers, allowed_emails, allowed_ips,
   } = req.body;
 
   if (!title || !duration) return res.status(400).json({ error: "title and duration are required" });
@@ -59,12 +117,20 @@ router.post("/", authenticate, requireTeacher, async (req, res) => {
       if (existing.length === 0) break;
     } while (++attempts < 10);
 
+    const validIPs = Array.isArray(allowed_ips)
+      ? allowed_ips.filter(entry => {
+          if (entry && typeof entry === "object" && entry.from && entry.to)
+            return isValidIPv4(entry.from) && isValidIPv4(entry.to) && ipToInt(entry.from) <= ipToInt(entry.to);
+          try { ipaddr.parseCIDR(entry); return true; } catch { return false; }
+        })
+      : [];
+
     const [examResult] = await conn.query(
       `INSERT INTO Exams
          (exam_code, teacher_id, title, passcode, duration, pass_mark,
           proctoring_policy, allow_copy_paste, randomize_questions,
-          show_result_to_student, show_correct_answers, allowed_emails)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          show_result_to_student, show_correct_answers, allowed_emails, allowed_ips)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         exam_code, req.user.id, title, passcode || null, duration,
         pass_mark || 50, proctoring_policy || "moderate",
@@ -74,6 +140,7 @@ router.post("/", authenticate, requireTeacher, async (req, res) => {
         Array.isArray(allowed_emails) && allowed_emails.length > 0
           ? JSON.stringify(allowed_emails.map(e => e.trim().toLowerCase()))
           : null,
+        validIPs.length > 0 ? JSON.stringify(validIPs) : null,
       ]
     );
     const examId = examResult.insertId;
@@ -128,7 +195,7 @@ router.get("/:id", authenticate, requireTeacher, async (req, res) => {
 // PUT /api/exams/:id — update exam metadata
 router.put("/:id", authenticate, requireTeacher, async (req, res) => {
   const { title, passcode, duration, pass_mark, proctoring_policy,
-    allow_copy_paste, randomize_questions, is_active } = req.body;
+    allow_copy_paste, randomize_questions, is_active, allowed_ips } = req.body;
   try {
     const [check] = await pool.query(
       "SELECT id FROM Exams WHERE id = ? AND teacher_id = ?",
@@ -136,16 +203,26 @@ router.put("/:id", authenticate, requireTeacher, async (req, res) => {
     );
     if (check.length === 0) return res.status(404).json({ error: "Exam not found" });
 
+    const validIPs = Array.isArray(allowed_ips)
+      ? allowed_ips.filter(entry => {
+          if (entry && typeof entry === "object" && entry.from && entry.to)
+            return isValidIPv4(entry.from) && isValidIPv4(entry.to) && ipToInt(entry.from) <= ipToInt(entry.to);
+          try { ipaddr.parseCIDR(entry); return true; } catch { return false; }
+        })
+      : [];
+
     await pool.query(
       `UPDATE Exams
        SET title=?, passcode=?, duration=?, pass_mark=?,
-           proctoring_policy=?, allow_copy_paste=?, randomize_questions=?, is_active=?
+           proctoring_policy=?, allow_copy_paste=?, randomize_questions=?, is_active=?,
+           allowed_ips=?
        WHERE id = ?`,
       [
         title, passcode || null, duration, pass_mark || 50,
         proctoring_policy || "moderate",
         allow_copy_paste ? 1 : 0, randomize_questions ? 1 : 0,
         is_active !== undefined ? (is_active ? 1 : 0) : 1,
+        validIPs.length > 0 ? JSON.stringify(validIPs) : null,
         req.params.id,
       ]
     );
@@ -250,6 +327,23 @@ router.post("/verify", authenticate, async (req, res) => {
       }
     }
 
+    // ── IP allowlist check ────────────────────────────────────────────────────
+    console.log(`[IP CHECK] exam.allowed_ips =`, exam.allowed_ips);
+    console.log(`[IP CHECK] client IPs =`, extractClientIPs(req));
+    if (exam.allowed_ips) {
+      const allowedCidrs = typeof exam.allowed_ips === "string"
+        ? JSON.parse(exam.allowed_ips)
+        : exam.allowed_ips;
+      if (Array.isArray(allowedCidrs) && allowedCidrs.length > 0) {
+        if (!isIPAllowed(req, allowedCidrs)) {
+          return res.status(403).json({
+            error: "ip_not_allowed",
+            message: "You are not accessing from an allowed location. Please use the designated exam network.",
+          });
+        }
+      }
+    }
+
     // ── State check: has this student already submitted? ──────────────────────
     const ctx = new ExamSessionContext(getRedis(), exam.id, req.user.email, exam.duration);
     await ctx.load();
@@ -266,7 +360,14 @@ router.post("/verify", authenticate, async (req, res) => {
       "SELECT * FROM ExamQuestions WHERE exam_id = ? ORDER BY order_index",
       [exam.id]
     );
-    const questions = rawQuestions.map(({ correct_answer, ...q }) => q);
+    let questions = rawQuestions.map(({ correct_answer, ...q }) => q);
+
+    if (exam.randomize_questions) {
+      for (let i = questions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [questions[i], questions[j]] = [questions[j], questions[i]];
+      }
+    }
 
     res.json({
       exam: {

@@ -5,7 +5,16 @@ require("dotenv").config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors({ origin: process.env.FRONTEND_URL || "http://localhost:3000" }));
+app.use(cors({
+  origin: (origin, cb) => {
+    // Allow requests with no origin (mobile apps, curl, Postman)
+    // and any local network origin during development
+    if (!origin || process.env.NODE_ENV !== "production") return cb(null, true);
+    const allowed = (process.env.FRONTEND_URL || "http://192.168.18.11:3000").split(",").map(s => s.trim());
+    cb(allowed.includes(origin) ? null : new Error("Not allowed by CORS"), allowed.includes(origin));
+  },
+  credentials: true,
+}));
 app.use(express.json());
 
 // Request logger

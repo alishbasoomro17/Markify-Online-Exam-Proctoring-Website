@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS Exams (
   show_result_to_student BOOLEAN DEFAULT TRUE,
   show_correct_answers BOOLEAN DEFAULT TRUE,
   allowed_emails JSON NULL,
+  allowed_ips JSON NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (teacher_id) REFERENCES Users(id) ON DELETE CASCADE
 );
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS Exams (
 --   ALTER TABLE Exams ADD COLUMN show_result_to_student BOOLEAN DEFAULT TRUE;
 --   ALTER TABLE Exams ADD COLUMN show_correct_answers BOOLEAN DEFAULT TRUE;
 --   ALTER TABLE Exams ADD COLUMN allowed_emails JSON NULL;
+--   ALTER TABLE Exams ADD COLUMN allowed_ips JSON NULL;
 
 -- Exam Questions (questions attached to a specific exam)
 CREATE TABLE IF NOT EXISTS ExamQuestions (
